@@ -151,9 +151,9 @@
 const APP_CONFIG = {
   // Paste your deployed Google Apps Script Web App URL here (or configure inside Admin > Master Controls)
   API_URL: '',
-  STORAGE_KEY: 'https://script.google.com/macros/s/AKfycby8aObKi5fEIzoZO4SJ4ox9Zi9qNeneNqtEOUsCoBQyWNzZpKcfuMMsNn-HRPKw_9yNwg/exec',
-  SESSION_KEY: 'https://script.google.com/macros/s/AKfycby8aObKi5fEIzoZO4SJ4ox9Zi9qNeneNqtEOUsCoBQyWNzZpKcfuMMsNn-HRPKw_9yNwg/exec',
-  API_URL_KEY: 'https://script.google.com/macros/s/AKfycby8aObKi5fEIzoZO4SJ4ox9Zi9qNeneNqtEOUsCoBQyWNzZpKcfuMMsNn-HRPKw_9yNwg/exec'
+  STORAGE_KEY: 'virsa_furniture_state_v2',
+  SESSION_KEY: 'virsa_admin_session_v2',
+  API_URL_KEY: 'virsa_gas_api_url_v2'
 };
 
 // Embedded high-resolution heritage workshop & furniture assets
@@ -559,6 +559,8 @@ async function apiCall(action, payload = {}, requiresAuth = false) {
     try {
       const res = await fetch(apiUrl, {
         method: 'POST',
+        mode: 'cors',
+        redirect: 'follow',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action,
@@ -566,18 +568,86 @@ async function apiCall(action, payload = {}, requiresAuth = false) {
           token: ADMIN_SESSION ? ADMIN_SESSION.token : ''
         })
       });
-      const json = await res.json();
+      const rawText = await res.text();
+      let json;
+      try {
+        json = JSON.parse(rawText);
+      } catch (parseErr) {
+        return {
+          ok: false,
+          code: 502,
+          error: 'Google Apps Script returned non-JSON (check Deploy → Web App → Who has access: Anyone, and use the /exec URL).'
+        };
+      }
       if (json.code === 401 && requiresAuth) {
         saveSession(null);
         renderApp();
       }
       return json;
     } catch (err) {
-      return { ok: false, code: 500, error: 'Unable to reach Google Apps Script backend: ' + err.message };
+      return {
+        ok: false,
+        code: 500,
+        error: 'Cannot reach Google Apps Script backend. Ensure Web App is deployed as "Execute as: Me" & "Who has access: Anyone" using the /exec URL, or switch to Sandbox Mode below.'
+      };
     }
   }
   // Local Sandbox Backend Adapter (mirrors Code.gs 1-to-1)
   return await sandboxApiDispatch(action, payload, requiresAuth);
+}
+
+function normalizeBool(v, fallback = true) {
+  if (v === true || v === 'true') return true;
+  if (v === false || v === 'false') return false;
+  return fallback;
+}
+
+function mergeBackendConfig(rawCfg) {
+  if (!rawCfg || typeof rawCfg !== 'object') return;
+  Object.keys(rawCfg).forEach(k => {
+    if (k === 'maintenanceMessage') STATE.config[k] = String(rawCfg[k] || '');
+    else if (k === 'sessionTimeoutMinutes' || k === 'rateLimitPerMinute') STATE.config[k] = Number(rawCfg[k] || STATE.config[k]);
+    else STATE.config[k] = normalizeBool(rawCfg[k], STATE.config[k]);
+  });
+}
+
+async function syncFromLiveBackend(isAdmin = false) {
+  if (!getActiveApiUrl()) return;
+  const res = await apiCall(isAdmin ? 'getAdminBootstrap' : 'getPublicBootstrap', {}, isAdmin);
+  if (!res || !res.ok) return;
+  if (res.config) mergeBackendConfig(res.config);
+  if (res.settings) Object.assign(STATE.settings, res.settings);
+  if (res.branding) Object.assign(STATE.branding, res.branding);
+  if (Array.isArray(res.categories) && res.categories.length) {
+    STATE.categories = res.categories.map(c => ({ ...c, active: normalizeBool(c.active, true) }));
+  }
+  if (Array.isArray(res.products) && res.products.length) {
+    STATE.products = res.products.map(p => ({
+      ...p,
+      originalPrice: Number(p.originalPrice || 0),
+      sellingPrice: Number(p.sellingPrice || 0),
+      discountPercent: Number(p.discountPercent || 0),
+      stockQty: Number(p.stockQty || 0),
+      madeToOrder: normalizeBool(p.madeToOrder, false),
+      featured: normalizeBool(p.featured, false),
+      newArrival: normalizeBool(p.newArrival, false),
+      visible: normalizeBool(p.visible, true)
+    }));
+  }
+  if (Array.isArray(res.offers)) STATE.offers = res.offers.map(o => ({ ...o, active: normalizeBool(o.active, true) }));
+  if (Array.isArray(res.testimonials)) STATE.testimonials = res.testimonials.map(t => ({ ...t, approved: normalizeBool(t.approved, true), rating: Number(t.rating || 5) }));
+  if (isAdmin) {
+    if (Array.isArray(res.bookings)) STATE.bookings = res.bookings;
+    if (Array.isArray(res.customOrders)) STATE.customOrders = res.customOrders;
+    if (Array.isArray(res.repairRequests)) STATE.repairRequests = res.repairRequests;
+    if (Array.isArray(res.customers)) STATE.customers = res.customers;
+    if (Array.isArray(res.payments)) STATE.payments = res.payments;
+    if (Array.isArray(res.quotations)) STATE.quotations = res.quotations;
+    if (Array.isArray(res.enquiries)) STATE.enquiries = res.enquiries;
+    if (Array.isArray(res.activityLogs)) STATE.sandboxSecurity.activityLogs = res.activityLogs;
+  }
+  saveState();
+  renderApp();
 }
 
 function logSandboxActivity(actor, action, entityType, entityId, summary) {
@@ -2494,7 +2564,7 @@ function renderAdminShell() {
           <div class="p-8">
             <div class="text-center mb-6">
               <div class="w-14 h-14 rounded-2xl bg-brand-primary text-amber-300 mx-auto flex items-center justify-center mb-3 shadow-md">
-                <i data-lucide="shield-lock" class="w-7 h-7"></i>
+                <i data-lucide="lock" class="w-7 h-7"></i>
               </div>
               <h1 class="font-heritage text-2xl font-bold text-brand-primary">Administrator Portal</h1>
               <p class="text-xs text-stone-500 mt-1">${esc(STATE.branding.businessName)}</p>
@@ -2511,8 +2581,22 @@ function renderAdminShell() {
               <button type="submit" class="w-full py-3 rounded-xl bg-brand-primary hover:opacity-95 text-white font-bold text-sm shadow-md">Sign In Securely</button>
             </form>
             <div class="mt-6 pt-4 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
-              <button onclick="navigate('home')" class="hover:text-brand-primary inline-flex items-center gap-1"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Website</button>
-              <span class="truncate max-w-[200px]" title="${esc(modeLabel)}">${getActiveApiUrl() ? 'GAS Connected' : 'Sandbox Mode'}</span>
+              <button type="button" onclick="navigate('home')" class="hover:text-brand-primary inline-flex items-center gap-1"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Website</button>
+              <button type="button" onclick="toggleLoginBackendPanel()" class="inline-flex items-center gap-1 font-semibold text-brand-secondary hover:underline" title="${esc(modeLabel)}">
+                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
+                ${getActiveApiUrl() ? 'GAS Connected (Configure)' : 'Sandbox Mode (Connect GAS)'}
+              </button>
+            </div>
+            <div id="login-backend-panel" class="${UI.showLoginBackendPanel ? '' : 'hidden'} mt-4 p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3 text-xs">
+              <div class="font-bold text-stone-800">Backend Connection Settings</div>
+              <p class="text-[11px] text-stone-600 leading-relaxed">Use a deployed Google Apps Script <code>/exec</code> URL (set <strong>Who has access: Anyone</strong>), or clear it to use Local Sandbox Mode.</p>
+              <input id="login-gas-url-input" value="${esc(getActiveApiUrl())}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-[11px] bg-white" />
+              <div class="flex flex-wrap gap-2">
+                <button type="button" onclick="saveLoginGasUrl()" class="px-3 py-1.5 rounded-lg bg-brand-primary text-white font-semibold">Save URL</button>
+                <button type="button" onclick="testGasConnection()" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 font-semibold">Test Connection</button>
+                <button type="button" onclick="clearGasUrl()" class="px-3 py-1.5 rounded-lg bg-stone-200 text-stone-700 font-semibold">Use Sandbox Mode</button>
+              </div>
+              <div id="gas-test-status" class="text-[11px]"></div>
             </div>
           </div>
         </div>
@@ -3118,7 +3202,9 @@ function renderAdminControls() {
         <div class="flex flex-col sm:flex-row gap-3">
           <input id="gas-api-url-input" value="${esc(getActiveApiUrl())}" placeholder="https://script.google.com/macros/s/YOUR_DEPLOY_ID/exec" class="flex-1 px-4 py-2.5 rounded-xl border border-stone-300 text-sm font-mono" />
           <button onclick="saveGasApiUrl()" class="px-5 py-2.5 rounded-xl bg-brand-secondary text-white text-xs font-bold shrink-0">Save Backend URL</button>
+          <button onclick="testGasConnection()" class="px-4 py-2.5 rounded-xl bg-amber-100 text-amber-900 text-xs font-bold shrink-0">Test Connection</button>
         </div>
+        <div id="gas-test-status" class="mt-2 text-xs"></div>
       </div>
     </div>`;
 }
@@ -3272,6 +3358,7 @@ function attachAdminHandlers() {
         saveSession({ token: res.token, ...res.session });
         showToast(res.session.mustChangePassword ? 'Signed in. Please change your default password.' : 'Welcome back, ' + res.session.username);
         renderApp();
+        if (!res.session.mustChangePassword && getActiveApiUrl()) syncFromLiveBackend(true);
       } else showToast(res.error || 'Authentication failed', 'error');
     };
   }
@@ -3815,8 +3902,74 @@ async function saveMaintenanceMessage() {
   if (res.ok) showToast('Maintenance message saved.');
 }
 
+function validateGasUrl(val) {
+  if (!val) return { ok: true };
+  if (!val.startsWith('https://script.google.com/macros/s/')) {
+    return { ok: false, msg: 'URL must start with https://script.google.com/macros/s/' };
+  }
+  if (val.endsWith('/dev')) {
+    return { ok: false, msg: 'Do not use the /dev test URL. Deploy as Web App and copy the /exec URL.' };
+  }
+  if (!val.endsWith('/exec')) {
+    return { ok: false, msg: 'Google Apps Script Web App URL must end with /exec.' };
+  }
+  return { ok: true };
+}
+
+function toggleLoginBackendPanel() {
+  UI.showLoginBackendPanel = !UI.showLoginBackendPanel;
+  renderApp();
+}
+
+function saveLoginGasUrl() {
+  const val = document.getElementById('login-gas-url-input').value.trim();
+  const v = validateGasUrl(val);
+  if (!v.ok) { showToast(v.msg, 'error'); return; }
+  safeSetStorage(APP_CONFIG.API_URL_KEY, val);
+  showToast(val ? 'Backend URL saved! Click Test Connection to verify.' : 'Switched to Local Sandbox Mode.');
+  renderApp();
+}
+
+function clearGasUrl() {
+  safeSetStorage(APP_CONFIG.API_URL_KEY, '');
+  UI.showLoginBackendPanel = false;
+  showToast('Switched to Local Sandbox Mode. You can sign in immediately.');
+  renderApp();
+}
+
+async function testGasConnection() {
+  const inp = document.getElementById('login-gas-url-input') || document.getElementById('gas-api-url-input');
+  const url = (inp ? inp.value : getActiveApiUrl()).trim();
+  const statusEl = document.getElementById('gas-test-status');
+  const v = validateGasUrl(url);
+  if (!url || !v.ok) {
+    const msg = !url ? 'Enter a Google Apps Script /exec URL first.' : v.msg;
+    if (statusEl) statusEl.innerHTML = `<span class="text-red-700 font-semibold">${esc(msg)}</span>`;
+    showToast(msg, 'error');
+    return;
+  }
+  if (statusEl) statusEl.innerHTML = '<span class="text-stone-600">Testing connection...</span>';
+  try {
+    const res = await fetch(url + '?action=health', { method: 'GET', mode: 'cors', redirect: 'follow' });
+    const json = await res.json();
+    if (json && json.ok) {
+      const msg = `Connected successfully! (${json.service} v${json.version})`;
+      if (statusEl) statusEl.innerHTML = `<span class="text-emerald-700 font-semibold">${esc(msg)}</span>`;
+      showToast(msg);
+    } else {
+      throw new Error('Unexpected response from backend.');
+    }
+  } catch (err) {
+    const msg = 'Connection failed. In Apps Script: click Deploy → Manage deployments → Edit → ensure "Execute as: Me" and "Who has access: Anyone", then re-deploy and copy the /exec URL.';
+    if (statusEl) statusEl.innerHTML = `<span class="text-red-700 font-semibold">${esc(msg)}</span>`;
+    showToast('GAS connection test failed. Check deployment access settings.', 'error');
+  }
+}
+
 function saveGasApiUrl() {
   const val = document.getElementById('gas-api-url-input').value.trim();
+  const v = validateGasUrl(val);
+  if (!v.ok) { showToast(v.msg, 'error'); return; }
   safeSetStorage(APP_CONFIG.API_URL_KEY, val);
   showToast(val ? 'Google Apps Script backend URL saved!' : 'Cleared backend URL (Local Sandbox Mode active).');
   renderApp();
@@ -3928,8 +4081,8 @@ function syncRouteFromHash() {
 }
 
 window.addEventListener('hashchange', syncRouteFromHash);
-document.addEventListener('DOMContentLoaded', syncRouteFromHash);
-if (document.readyState !== 'loading') syncRouteFromHash();
+document.addEventListener('DOMContentLoaded', () => { syncRouteFromHash(); if (getActiveApiUrl()) syncFromLiveBackend(false); });
+if (document.readyState !== 'loading') { syncRouteFromHash(); if (getActiveApiUrl()) syncFromLiveBackend(false); }
 </script>
 </body>
 </html>
