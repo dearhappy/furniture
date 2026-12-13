@@ -2582,13 +2582,7 @@ function renderAdminShell() {
             </form>
             <div class="mt-6 pt-4 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
               <button type="button" onclick="navigate('home')" class="hover:text-brand-primary inline-flex items-center gap-1"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Website</button>
-              <button type="button" onclick="toggleLoginBackendPanel()" class="inline-flex items-center gap-1 font-semibold text-brand-secondary hover:underline" title="${esc(modeLabel)}">
-                <i data-lucide="settings" class="w-3.5 h-3.5"></i>
-                ${getActiveApiUrl() ? 'GAS Connected (Configure)' : 'Sandbox Mode (Connect GAS)'}
-              </button>
             </div>
-            <div id="login-backend-panel" class="${UI.showLoginBackendPanel ? '' : 'hidden'} mt-4 p-4 rounded-2xl bg-stone-50 border border-stone-200 space-y-3 text-xs">
-              <div class="font-bold text-stone-800">Backend Connection Settings</div>
               <p class="text-[11px] text-stone-600 leading-relaxed">Use a deployed Google Apps Script <code>/exec</code> URL (set <strong>Who has access: Anyone</strong>), or clear it to use Local Sandbox Mode.</p>
               <input id="login-gas-url-input" value="${esc(getActiveApiUrl())}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-[11px] bg-white" />
               <div class="flex flex-wrap gap-2">
