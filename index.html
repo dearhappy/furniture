@@ -2556,7 +2556,6 @@ function attachPublicHandlers() {
 function renderAdminShell() {
   // 1. Dedicated Admin Login Screen (NO credentials displayed!)
   if (!ADMIN_SESSION) {
-    const modeLabel = getActiveApiUrl() ? 'Live Google Apps Script Backend' : 'Local Interactive Sandbox (Connect GAS in Master Controls)';
     return `
       <div class="min-h-screen flex items-center justify-center p-4 bg-[#261710] wood-grain-subtle">
         <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl overflow-hidden border border-amber-900/20">
@@ -2580,17 +2579,8 @@ function renderAdminShell() {
               </div>
               <button type="submit" class="w-full py-3 rounded-xl bg-brand-primary hover:opacity-95 text-white font-bold text-sm shadow-md">Sign In Securely</button>
             </form>
-            <div class="mt-6 pt-4 border-t border-stone-100 flex items-center justify-between text-xs text-stone-500">
+            <div class="mt-6 pt-4 border-t border-stone-100 flex items-center justify-center text-xs text-stone-500">
               <button type="button" onclick="navigate('home')" class="hover:text-brand-primary inline-flex items-center gap-1"><i data-lucide="arrow-left" class="w-3.5 h-3.5"></i> Back to Website</button>
-            </div>
-              <p class="text-[11px] text-stone-600 leading-relaxed">Use a deployed Google Apps Script <code>/exec</code> URL (set <strong>Who has access: Anyone</strong>), or clear it to use Local Sandbox Mode.</p>
-              <input id="login-gas-url-input" value="${esc(getActiveApiUrl())}" placeholder="https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-stone-300 font-mono text-[11px] bg-white" />
-              <div class="flex flex-wrap gap-2">
-                <button type="button" onclick="saveLoginGasUrl()" class="px-3 py-1.5 rounded-lg bg-brand-primary text-white font-semibold">Save URL</button>
-                <button type="button" onclick="testGasConnection()" class="px-3 py-1.5 rounded-lg bg-amber-100 text-amber-900 font-semibold">Test Connection</button>
-                <button type="button" onclick="clearGasUrl()" class="px-3 py-1.5 rounded-lg bg-stone-200 text-stone-700 font-semibold">Use Sandbox Mode</button>
-              </div>
-              <div id="gas-test-status" class="text-[11px]"></div>
             </div>
           </div>
         </div>
@@ -3910,29 +3900,8 @@ function validateGasUrl(val) {
   return { ok: true };
 }
 
-function toggleLoginBackendPanel() {
-  UI.showLoginBackendPanel = !UI.showLoginBackendPanel;
-  renderApp();
-}
-
-function saveLoginGasUrl() {
-  const val = document.getElementById('login-gas-url-input').value.trim();
-  const v = validateGasUrl(val);
-  if (!v.ok) { showToast(v.msg, 'error'); return; }
-  safeSetStorage(APP_CONFIG.API_URL_KEY, val);
-  showToast(val ? 'Backend URL saved! Click Test Connection to verify.' : 'Switched to Local Sandbox Mode.');
-  renderApp();
-}
-
-function clearGasUrl() {
-  safeSetStorage(APP_CONFIG.API_URL_KEY, '');
-  UI.showLoginBackendPanel = false;
-  showToast('Switched to Local Sandbox Mode. You can sign in immediately.');
-  renderApp();
-}
-
 async function testGasConnection() {
-  const inp = document.getElementById('login-gas-url-input') || document.getElementById('gas-api-url-input');
+  const inp = document.getElementById('gas-api-url-input');
   const url = (inp ? inp.value : getActiveApiUrl()).trim();
   const statusEl = document.getElementById('gas-test-status');
   const v = validateGasUrl(url);
